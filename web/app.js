@@ -124,6 +124,9 @@ function readingOrder(layout) {
         return (p.y - q.y) || (p.x - q.x) || (a - b);
     });
 }
+// ANT+ LIGHT_MODE_* names for the simulated taillight
+const LIGHT_MODES = { 0: 'off', 1: 'steady 81-100 %', 2: 'steady 61-80 %', 3: 'steady 41-60 %', 4: 'steady 21-40 %',
+    5: 'steady 0-20 %', 6: 'slow flash', 7: 'fast flash', 8: 'random flash', 9: 'auto' };
 function fieldNo(i) {
     const layout = state.deviceInfo && state.deviceInfo.layouts[state.layoutIndex];
     return layout ? readingOrder(layout).indexOf(i) + 1 : i + 1;
@@ -726,6 +729,14 @@ function updatePanel() {
         ['Wind', w ? `from ${w.bearing}° at ${(+w.speed).toFixed(1)} m/s${u === UNITS.statute ? ` (${u.speed(+w.speed).toFixed(1)} mph)` : ''}` : sim0 ? 'none' : '–'],
         ['Battery', s.battery != null ? `${s.battery} %` : '80 % (not in the file)'],
     ];
+    // The simulated ANT+ taillight, once an app uses the light network (each app has its own)
+    if (sc) sc.fields.forEach((f, i) => {
+        const l = f.sim && f.sim.env.lights;
+        if (!l || !l.used) return;
+        const text = l.state === 2 ? `${LIGHT_MODES[l.mode] ?? 'mode ' + l.mode} (${l.byApp ? 'set by the app' : 'network'})`
+            : l.state === 1 ? 'network forming' : 'no network (radar off)';
+        rows.push([sc.sims.length > 1 ? `Taillight (field ${fieldNo(i)})` : 'Taillight', text]);
+    });
     if (state.course) {
         const c = s.course, d = (m) => `${u.distance(m).toFixed(2)} ${u.distanceName}`;
         rows.push(['Course', state.course.name],

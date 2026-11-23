@@ -6,6 +6,16 @@
   radar data, `DEVICE_STATE_SEARCHING` while the radar is off. The `DEVICE_STATE_*` constants exist, and the
   threat constants have their real names (`THREAT_LEVEL_NO_THREAT`, `THREAT_LEVEL_VEHICLE_APPROACHING`,
   `THREAT_LEVEL_VEHICLE_FAST_APPROACHING`).
+- A simulated ANT+ light network (`AntPlus.LightNetwork`, `LightNetworkListener`, `BikeLight`,
+  `BatteryStatus`, the `LIGHT_*` and `BATT_STATUS_*` constants), so fields that control bike lights run.
+  It has one taillight, a radar light: in the network while the ride has radar data (one second
+  `FORMING`, then `FORMED`), gone while the radar is off. It offers the modes off, steady 0-20 %, slow
+  flash and fast flash, ignores others, starts in slow flash (the network's own mode, also after a
+  restore) and reports battery good. The listener gets state changes and the light's mode once a second.
+  The side panel shows the taillight's mode and who set it.
+- `Lang.Object.weak()` and `WeakReference`.
+- `System.getTimer()` counts from the device's start, as on the device; before, it was the clock time in
+  ms, which wrapped to a negative Number.
 
 ## 0.2.1 (2026-11-20)
 

@@ -329,6 +329,7 @@ export class Sim {
                     this.rt.$.callv(t.cb, []);
                 }
             }
+            if (this.env.lights?.used) this.env.lights.tick();
             const L = this.env.listeners;
             if (L.sensor) this.rt.$.callv(L.sensor, [this.sensorInfo()]);
             if (L.position && s.lat != null) {

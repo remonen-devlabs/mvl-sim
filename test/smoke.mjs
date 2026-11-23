@@ -124,6 +124,58 @@ sim.settings = { ...sim.settings, clock12: true };
 check('DeviceSettings is24Hour follows the setup', sim.rt.T.System.getDeviceSettings().is24Hour === false);
 sim.settings = { ...sim.settings, clock12: false };
 
+// ANT+ light network: a small light-control field (Monkey C, inline) over the sample ride. The taillight is in
+// the network while the radar is on; the field turns it off, to fast flash while a vehicle is behind.
+const LIGHT_FIELD = `
+import Toybox.Activity;
+import Toybox.AntPlus;
+import Toybox.Application;
+import Toybox.Lang;
+import Toybox.WatchUi;
+class LightApp extends Application.AppBase {
+    function initialize() { AppBase.initialize(); }
+    function getInitialView() as [Views] or [Views, InputDelegates] { return [new LightView()]; }
+}
+class Listener extends AntPlus.LightNetworkListener {
+    var states as Number = 0;
+    var updates as Number = 0;
+    function initialize() { LightNetworkListener.initialize(); }
+    function onLightNetworkStateUpdate(data as AntPlus.LightNetworkState) as Void { states++; }
+    function onBikeLightUpdate(data as AntPlus.BikeLight) as Void { updates++; }
+}
+class LightView extends WatchUi.DataField {
+    var listener as Listener;
+    var net as AntPlus.LightNetwork;
+    var radar as AntPlus.BikeRadar;
+    var batt as Number or Null = null;
+    function initialize() {
+        DataField.initialize();
+        listener = new Listener();
+        net = new AntPlus.LightNetwork(listener);
+        radar = new AntPlus.BikeRadar(null);
+    }
+    function compute(info as Activity.Info) as Void {
+        if (net.getNetworkState() != AntPlus.LIGHT_NETWORK_STATE_FORMED) { return; }
+        var lights = net.getBikeLights() as Array<AntPlus.BikeLight>;
+        if (lights[0].type != AntPlus.LIGHT_TYPE_TAILLIGHT || lights[0].getCapableModes().indexOf(AntPlus.LIGHT_MODE_FAST_FLASH) < 0) { return; }
+        var t = radar.getRadarInfo();
+        var vehicle = t != null && t[0].speed > 0;
+        net.setTaillightsMode(vehicle ? AntPlus.LIGHT_MODE_FAST_FLASH : AntPlus.LIGHT_MODE_OFF);
+        net.setTaillightsMode(AntPlus.LIGHT_MODE_RANDOM_FLASH); // not offered: ignored
+        batt = net.getBatteryStatus(lights[0].identifier).batteryStatus;
+    }
+    function onUpdate(dc as Graphics.Dc) as Void {}
+}`;
+const lsim = new Sim({ bundle: { ...bundle, sources: [{ file: 'source/LightApp.mc', text: LIGHT_FIELD }], entry: 'LightApp' },
+    device, fonts: fontSet, ride, ctx, images: new Map(),
+    settings: { props: {}, night: false, weatherMode: 'none', wind: null, userFtp: null, layout: 0, field: 0, others: [] } });
+const lightAt = (k) => { lsim.seek(k); const l = lsim.env.lights; return lsim.error ? `error ${lsim.error.message}` : `${l.state}/${l.mode}`; };
+const lightSeen = [1, 310, 340, 1500, 1601, 1710].map(lightAt);
+check('light network follows the radar, field sets the taillight', lightSeen.join(' ') === '2/0 2/7 2/0 0/6 2/0 2/7', lightSeen.join(' '));
+const lv = lsim.view;
+check('light network callbacks and battery', lv.listener.states >= 4 && lv.listener.updates >= 4 && lv.batt === 2,
+    `${lv.listener.states} states, ${lv.listener.updates} updates, battery ${lv.batt}`);
+
 // ------------------------------------------------------------ 4. server
 
 const PORT = 8199;

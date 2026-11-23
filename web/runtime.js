@@ -579,6 +579,12 @@ export function createRuntime(env) {
         equals(o) { return this === o; }
         hashCode() { return 0; }
         toString() { return 'Obj: ' + (this.$className || this.constructor.name || 'Object'); }
+        // Nothing is ever freed here, so a weak reference simply holds the object
+        weak() { const w = Object.create(WeakReference.prototype); w.o = this; return w; }
+    }
+    class WeakReference extends LangObject {
+        get() { return this.o; }
+        stillAlive() { return true; }
     }
     class Exception extends LangObject {
         initialize(msg) { this.mMessage = msg ?? null; return null; }
@@ -591,7 +597,7 @@ export function createRuntime(env) {
     $.LangObject = LangObject;
 
     const Lang = {
-        Object: LangObject, Exception, InvalidKeyException,
+        Object: LangObject, WeakReference, Exception, InvalidKeyException,
         InvalidValueException: exc('InvalidValueException'), InvalidOptionsException: exc('InvalidOptionsException'),
         UnexpectedTypeException: exc('UnexpectedTypeException'), ValueOutOfBoundsException: exc('ValueOutOfBoundsException'),
         OperationNotAllowedException: exc('OperationNotAllowedException'), SerializationException: exc('SerializationException'),
@@ -1115,7 +1121,9 @@ export function createRuntime(env) {
             Object.assign(o, { hour: d.getUTCHours(), min: d.getUTCMinutes(), sec: d.getUTCSeconds(), timeZoneOffset: env.clockOffset(), dst: 0 });
             return o;
         },
-        getTimer() { return (env.now() * 1000) | 0; },
+        // ms since the device was switched on (here: 10 minutes before the app's first call), as on the device;
+        // the clock time in ms would wrap to a negative Number
+        getTimer() { env.bootT ??= env.now() - 600; return ((env.now() - env.bootT) * 1000) | 0; },
         getDeviceSettings() {
             const o = new LangObject();
             const dev = env.device;
@@ -1262,6 +1270,99 @@ export function createRuntime(env) {
             }
         },
     };
+
+    // A simulated ANT+ light network with one taillight, a radar light like a Varia: it is in the network
+    // (FORMED) while the ride has radar data and drops out while the radar is off, after one second of
+    // FORMING. Apps may set its mode (only to modes it offers); restoring hands it back to the network's
+    // own mode. The engine calls env.lights.tick() once a second before compute(), which sends the
+    // listener callbacks; the page reads the light's state from env.lights.
+    const LIGHT_DEFAULT = 6; // LIGHT_MODE_SLOW_FLASH: the network's own mode for the taillight
+    const lights = env.lights = Object.assign(env.lights || {}, {
+        used: false, state: 0, mode: LIGHT_DEFAULT, byApp: false, formedAt: null,
+        capable: [0, 5, 6, 7], reported: null, listeners: [],
+    });
+    function setLightMode(m, byApp) {
+        m = num(m);
+        if (lights.state !== 2 || !lights.capable.includes(m)) return; // the light ignores it
+        lights.mode = m;
+        lights.byApp = byApp;
+    }
+    function newBikeLight() {
+        const l = Object.create(AntPlus.BikeLight.prototype);
+        l.type = 2; l.mode = lights.mode; l.identifier = 0;
+        return l;
+    }
+    lights.tick = () => {
+        const before = lights.state;
+        lights.state = !env.radar() ? 0 : before === 0 ? 1 : 2;
+        if (lights.state !== 2) { lights.mode = LIGHT_DEFAULT; lights.byApp = false; lights.reported = null; lights.formedAt = null; }
+        else if (lights.formedAt == null) lights.formedAt = env.now();
+        for (const l of lights.listeners) {
+            if (lights.state !== before) l.onLightNetworkStateUpdate(lights.state);
+            if (lights.state === 2 && lights.reported !== lights.mode) l.onBikeLightUpdate(newBikeLight());
+        }
+        if (lights.state === 2) lights.reported = lights.mode;
+    };
+    Object.assign(AntPlus, {
+        LIGHT_NETWORK_STATE_NOT_FORMED: 0, LIGHT_NETWORK_STATE_FORMING: 1, LIGHT_NETWORK_STATE_FORMED: 2,
+        LIGHT_NETWORK_MODE_INDIVIDUAL: 0, LIGHT_NETWORK_MODE_AUTO: 1, LIGHT_NETWORK_MODE_HIGH_VIS: 2,
+        LIGHT_TYPE_HEADLIGHT: 0, LIGHT_TYPE_TAILLIGHT: 2, LIGHT_TYPE_SIGNAL_CONFIG: 3, LIGHT_TYPE_SIGNAL_LEFT: 4,
+        LIGHT_TYPE_SIGNAL_RIGHT: 5, LIGHT_TYPE_OTHER: 7,
+        LIGHT_MODE_OFF: 0, LIGHT_MODE_ST_81_100: 1, LIGHT_MODE_ST_61_80: 2, LIGHT_MODE_ST_41_60: 3, LIGHT_MODE_ST_21_40: 4,
+        LIGHT_MODE_ST_0_20: 5, LIGHT_MODE_SLOW_FLASH: 6, LIGHT_MODE_FAST_FLASH: 7, LIGHT_MODE_RANDOM_FLASH: 8, LIGHT_MODE_AUTO: 9,
+        LIGHT_MODE_SIGNAL_LEFT_SC: 10, LIGHT_MODE_SIGNAL_LEFT: 11, LIGHT_MODE_SIGNAL_RIGHT_SC: 12, LIGHT_MODE_SIGNAL_RIGHT: 13,
+        LIGHT_MODE_HAZARD: 14, LIGHT_MODE_CUSTOM_5: 59, LIGHT_MODE_CUSTOM_4: 60, LIGHT_MODE_CUSTOM_3: 61, LIGHT_MODE_CUSTOM_2: 62,
+        LIGHT_MODE_CUSTOM_1: 63,
+        BATT_STATUS_NEW: 1, BATT_STATUS_GOOD: 2, BATT_STATUS_OK: 3, BATT_STATUS_LOW: 4, BATT_STATUS_CRITICAL: 5,
+        BATT_STATUS_INVALID: 7, BATT_STATUS_CNT: 8,
+        BatteryStatus: class BatteryStatus extends LangObject {},
+        ProductInfo: class ProductInfo extends LangObject {},
+        LightNetworkListener: class LightNetworkListener extends LangObject {
+            onLightNetworkStateUpdate() { return null; }
+            onBikeLightUpdate() { return null; }
+        },
+        BikeLight: class BikeLight extends LangObject {
+            getCapableModes() { return lights.state === 2 ? lights.capable.slice() : null; }
+            setMode(m) { setLightMode(m, true); this.mode = lights.mode; return null; }
+        },
+        LightNetwork: class LightNetwork extends LangObject {
+            initialize(listener) {
+                lights.used = true;
+                if (listener && !lights.listeners.includes(listener)) lights.listeners.push(listener);
+                return null;
+            }
+            getNetworkState() { return lights.state; }
+            getNetworkMode() { return 1; } // LIGHT_NETWORK_MODE_AUTO
+            getBikeLights() { return lights.state === 2 ? [newBikeLight()] : null; }
+            setHeadlightsMode() { return null; } // no headlight in the network
+            setTaillightsMode(m) { setLightMode(m, true); return null; }
+            restoreHeadlightsNetworkModeControl() { return null; }
+            restoreTaillightsNetworkModeControl() {
+                if (lights.state === 2) { lights.mode = LIGHT_DEFAULT; lights.byApp = false; }
+                return null;
+            }
+            toggleSignalLight() { return null; }
+            getComponentIdentifiers() { return lights.state === 2 ? [0] : null; }
+            getBatteryStatus(id) {
+                if (lights.state !== 2 || (id != null && num(id) !== 0)) return null;
+                const b = Object.create(AntPlus.BatteryStatus.prototype);
+                b.batteryStatus = 2; b.batteryVoltage = new F(4.1); b.operatingTime = Math.round(env.now() - lights.formedAt);
+                return b;
+            }
+            getProductInfo(id) {
+                if (lights.state !== 2 || (id != null && num(id) !== 0)) return null;
+                const p = Object.create(AntPlus.ProductInfo.prototype);
+                p.serial = 1; p.swRevisionMain = 1; p.swRevisionSupplemental = 0;
+                return p;
+            }
+            getDeviceState() {
+                const o = Object.create(DeviceState.prototype);
+                o.state = lights.state === 2 ? 3 : 2;
+                o.deviceNumber = 2;
+                return o;
+            }
+        },
+    });
 
     // ---------------- Weather
     const Weather = {

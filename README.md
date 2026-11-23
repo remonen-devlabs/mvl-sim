@@ -249,7 +249,7 @@ Anything the translator does not know is an error with file and line, not a sile
 Toybox modules with a stand-in: Lang, Graphics (Dc, fonts, bitmaps, buffered bitmaps), Activity,
 Application (Properties, Storage), WatchUi (View, DataField, SimpleDataField, layouts and drawables;
 Menu2 for a field's settings menu, which is not shown),
-FitContributor, System, Time (and Gregorian), Math, UserProfile, AntPlus (shifting, radar), Weather,
+FitContributor, System, Time (and Gregorian), Math, UserProfile, AntPlus (shifting, radar, a light network with one taillight that is there while the radar is on), Weather,
 Position, Sensor, Timer, StringUtil. A call to something missing is reported as
 `Toybox.X.y is not available in MVL Sim yet` with file and line.
 
