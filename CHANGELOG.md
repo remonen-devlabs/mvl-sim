@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The `AntPlus.TRAINER_MODE_*` constants (basic resistance, target power, simulation), so code that names
+  them translates. `AntPlus.FitnessEquipment` itself is not emulated.
 - `AntPlus.BikeRadar.getDeviceState()` returns a `DeviceState`: `DEVICE_STATE_TRACKING` while the ride has
   radar data, `DEVICE_STATE_SEARCHING` while the radar is off. The `DEVICE_STATE_*` constants exist, and the
   threat constants have their real names (`THREAT_LEVEL_NO_THREAT`, `THREAT_LEVEL_VEHICLE_APPROACHING`,
